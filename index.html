@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Handigital - Login & Multi Bounding Box Tool</title>
+  <style>
+    body { 
+      font-family: Arial, sans-serif; 
+      margin: 0; 
+      padding: 0; 
+      background: black;
+    }
+    h1 {
+      text-align: center;
+      color: white;
+      margin-top: 20px;
+    }
+    #loginWrapper{
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 50px;
+      /* background: white;
+      box-shadow: 0 0 10px rgba(0,0,0,0.1); */
+      background-image: url(asset/hooded-hacker-online-security-concept-260nw-1803105673.webp);
+      background-size: cover;
+      background-repeat: no-repeat;
+      border-radius: 8px;
+    }
+    #annotationWrapper {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-top: 30px;
+    }
+    canvas {
+      border: 2px solid #444;
+      cursor: crosshair;
+      margin-bottom: 10px;
+    }
+    .label {
+      font-size: 20px;
+      margin-bottom: 10px;
+    }
+    #timer {
+      font-size: 18px;
+      color:white;
+      margin: 10px 0;
+    }
+    #controls {
+      margin-top: 10px;
+    }
+    #status {
+      margin-top: 10px;
+      color: green;
+    }
+    button {
+      margin: 5px;
+      padding: 8px 14px;
+      font-size: 16px;
+      cursor: pointer;
+      background-color: black;
+      color: white;
+      border-radius: 10px;
+    }
+    button:hover{
+      background-color:#ED752D ;
+      color: white;
+      box-decoration-break: none;
+    }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: bold;
+      color: white;
+    }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 8px;
+      margin-bottom: 12px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      font-size: 16px;
+      box-sizing: border-box;
+    }
+    #loginError {
+      color: red;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="loginWrapper">
+    <h1>Login to Handigital Tool</h1>
+    <div id="loginError"></div>
+    <form id="loginForm">
+      <label for="username">Username:</label>
+      <input type="text" id="username" required />
+      <label for="password">Password:</label>
+      <input type="password" id="password" required />
+      <button type="submit">Login</button>
+    </form>
+  </div>
+
+  <div id="annotationWrapper">
+    <h1>Handigital - Annotation Tool</h1>
+
+    <div class="label">Label: <span id="labelText"></span></div>
+    <canvas id="canvas" width="800" height="600"></canvas>
+    <div id="timer">Time left: <span id="timeLeft">05:00</span></div>
+
+    <div id="controls">
+      <button id="prevBtn">Previous</button>
+      <button id="submitBtn">Submit</button>
+      <button id="downloadBtn" style="display:none;">Download Results</button>
+      <button id="logoutBtn" style="background:#c0392b; color:#fff;">Logout</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <script>
+    // Hardcoded demo credentials
+    const validUsername = "user";
+    const validPassword = "password";
+
+    const loginWrapper = document.getElementById("loginWrapper");
+    const annotationWrapper = document.getElementById("annotationWrapper");
+    const loginForm = document.getElementById("loginForm");
+    const loginError = document.getElementById("loginError");
+    const logoutBtn = document.getElementById("logoutBtn");
+
+    loginForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+
+      if (username === validUsername && password === validPassword) {
+        loginError.textContent = "";
+        loginWrapper.style.display = "none";
+        annotationWrapper.style.display = "flex";
+        loadTask(currentTaskIndex);
+      } else {
+        loginError.textContent = "Invalid username or password";
+      }
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      // Reset state and show login page again
+      loginWrapper.style.display = "block";
+      annotationWrapper.style.display = "none";
+      loginForm.reset();
+      currentTaskIndex = 0;
+      results.fill(null);
+      clearInterval(timerInterval);
+    });
+
+    // --- The existing annotation tool code starts here ---
+
+    const tasks = [
+      { label: "tree", image: "asset/Trees-Name.webp" },
+      { label: "car", image: "asset/Types-of-Cars-in-India-1024x576.webp" },
+      { label: "person", image: "asset/person.jpg" },
+      { label: "dog", image: "asset/dog.jpg" },
+      { label: "cat", image: "asset/two-different-breeds-of-cats-side-by-side-outdoors-in-the-garden.webp" },
+      { label: "bicycle", image: "asset/banner-bike-vs-scooter.jpg" },
+      { label: "bus", image: "asset/bus.jpg" },
+      { label: "bird", image: "asset/brids.jpg" },
+      { label: "house", image: "asset/house.jpg" },
+      { label: "flower", image: "asset/flower1.jpg" }
+    ];
+
+    let currentTaskIndex = 0;
+    const results = Array(tasks.length).fill(null);
+    let timerInterval;
+    const maxTime = 5 * 60;
+
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const labelText = document.getElementById('labelText');
+    const status = document.getElementById('status');
+    const submitBtn = document.getElementById('submitBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const timeLeftEl = document.getElementById('timeLeft');
+
+    let startX, startY, isDrawing = false;
+    let image = new Image();
+    let boxes = [];
+
+    // NEW variables for drag/resize
+    let selectedBoxIndex = -1;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+    let isResizing = false;
+    let resizeDir = null;  // 'nw', 'ne', 'sw', 'se' corners
+
+    function formatTime(seconds) {
+      const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+      const s = String(seconds % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function startTimer() {
+      let remaining = maxTime;
+      timeLeftEl.textContent = formatTime(remaining);
+      clearInterval(timerInterval);
+
+      timerInterval = setInterval(() => {
+        remaining--;
+        timeLeftEl.textContent = formatTime(remaining);
+
+        if (remaining <= 0) {
+          clearInterval(timerInterval);
+          autoSubmit();
+        }
+      }, 1000);
+    }
+
+    function autoSubmit() {
+      saveCurrentTask(true);
+      nextTask();
+    }
+
+    function saveCurrentTask(autoSubmitted = false) {
+      results[currentTaskIndex] = {
+        label: tasks[currentTaskIndex].label,
+        image: tasks[currentTaskIndex].image,
+        boundingBoxes: boxes.map(b => ({
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          width: Math.round(b.width),
+          height: Math.round(b.height)
+        })),
+        autoSubmitted
+      };
+    }
+
+    function restoreBoxes() {
+      const saved = results[currentTaskIndex];
+      boxes = saved ? (saved.boundingBoxes || []) : [];
+    }
+
+    function nextTask() {
+      if (currentTaskIndex < tasks.length - 1) {
+        currentTaskIndex++;
+        loadTask(currentTaskIndex);
+      } else {
+        status.textContent = "✅ All tasks completed!";
+        submitBtn.style.display = "none";
+        prevBtn.style.display = "inline";
+        downloadBtn.style.display = "inline";
+        clearInterval(timerInterval);
+      }
+    }
+
+    function previousTask() {
+      if (currentTaskIndex > 0) {
+        saveCurrentTask();
+        currentTaskIndex--;
+        loadTask(currentTaskIndex);
+      }
+    }
+
+    function loadTask(index) {
+      clearInterval(timerInterval);
+      const task = tasks[index];
+      labelText.textContent = task.label;
+      status.textContent = "";
+      boxes = [];
+
+      image = new Image();
+      image.src = task.image;
+      image.onload = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        restoreBoxes();
+        drawBoxes();
+        startTimer();
+      };
+
+      submitBtn.style.display = "inline";
+      downloadBtn.style.display = "none";
+    }
+
+    function drawBoxes() {
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "red";
+      ctx.lineWidth = 2;
+      boxes.forEach(box => {
+        ctx.strokeRect(box.x, box.y, box.width, box.height);
+      });
+    }
+
+    // Helper: point inside box
+    function isInsideBox(x, y, box) {
+      return x >= box.x && x <= box.x + box.width &&
+             y >= box.y && y <= box.y + box.height;
+    }
+
+    // Helper: check near edge/corner for resizing
+    function getResizeDirection(x, y, box) {
+      const margin = 8;
+      const left = box.x;
+      const right = box.x + box.width;
+      const top = box.y;
+      const bottom = box.y + box.height;
+
+      const nearLeft = Math.abs(x - left) < margin;
+      const nearRight = Math.abs(x - right) < margin;
+      const nearTop = Math.abs(y - top) < margin;
+      const nearBottom = Math.abs(y - bottom) < margin;
+
+      if (nearLeft && nearTop) return 'nw';
+      if (nearRight && nearTop) return 'ne';
+      if (nearLeft && nearBottom) return 'sw';
+      if (nearRight && nearBottom) return 'se';
+
+      return null;
+    }
+
+    canvas.addEventListener("mousedown", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      // Reset selection
+      selectedBoxIndex = -1;
+      isResizing = false;
+      resizeDir = null;
+
+      // Check if clicking on any box (from topmost to bottom)
+      for (let i = boxes.length - 1; i >= 0; i--) {
+        const box = boxes[i];
+        const dir = getResizeDirection(mouseX, mouseY, box);
+        if (dir) {
+          selectedBoxIndex = i;
+          isResizing = true;
+          resizeDir = dir;
+          break;
+        } else if (isInsideBox(mouseX, mouseY, box)) {
+          selectedBoxIndex = i;
+          dragOffsetX = mouseX - box.x;
+          dragOffsetY = mouseY - box.y;
+          break;
+        }
+      }
+
+      if (selectedBoxIndex === -1) {
+        // Not clicking a box, start drawing new box
+        startX = mouseX;
+        startY = mouseY;
+        isDrawing = true;
+      } else {
+        isDrawing = false;
+      }
+    });
+
+    canvas.addEventListener("mousemove", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      if (isDrawing) {
+        const width = mouseX - startX;
+        const height = mouseY - startY;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBoxes();
+        ctx.beginPath();
+        ctx.strokeStyle = "blue";
+        ctx.lineWidth = 2;
+        ctx.rect(startX, startY, width, height);
+        ctx.stroke();
+      } else if (selectedBoxIndex !== -1) {
+        const box = boxes[selectedBoxIndex];
+
+        if (isResizing) {
+          let newX = box.x;
+          let newY = box.y;
+          let newW = box.width;
+          let newH = box.height;
+
+          switch(resizeDir) {
+            case 'nw':
+              newW = box.width + (box.x - mouseX);
+              newH = box.height + (box.y - mouseY);
+              newX = mouseX;
+              newY = mouseY;
+              break;
+            case 'ne':
+              newW = mouseX - box.x;
+              newH = box.height + (box.y - mouseY);
+              newY = mouseY;
+              break;
+            case 'sw':
+              newW = box.width + (box.x - mouseX);
+              newX = mouseX;
+              newH = mouseY - box.y;
+              break;
+            case 'se':
+              newW = mouseX - box.x;
+              newH = mouseY - box.y;
+              break;
+          }
+
+          // Prevent negative or too small sizes
+          if (newW > 10 && newH > 10 && newX >= 0 && newY >= 0 && newX + newW <= canvas.width && newY + newH <= canvas.height) {
+            box.x = newX;
+            box.y = newY;
+            box.width = newW;
+            box.height = newH;
+          }
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          drawBoxes();
+        } else {
+          // Dragging the box
+          let newX = mouseX - dragOffsetX;
+          let newY = mouseY - dragOffsetY;
+          // Boundaries
+          newX = Math.max(0, Math.min(newX, canvas.width - box.width));
+          newY = Math.max(0, Math.min(newY, canvas.height - box.height));
+
+          box.x = newX;
+          box.y = newY;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          drawBoxes();
+        }
+      }
+    });
+
+    canvas.addEventListener("mouseup", (e) => {
+      if (isDrawing) {
+        const rect = canvas.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+
+        let x = Math.min(startX, mouseX);
+        let y = Math.min(startY, mouseY);
+        let w = Math.abs(mouseX - startX);
+        let h = Math.abs(mouseY - startY);
+
+        if (w > 10 && h > 10) {
+          boxes.push({x, y, width: w, height: h});
+        }
+      }
+      isDrawing = false;
+      selectedBoxIndex = -1;
+      isResizing = false;
+      resizeDir = null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawBoxes();
+    });
+
+    submitBtn.addEventListener('click', () => {
+      saveCurrentTask();
+      nextTask();
+    });
+
+    prevBtn.addEventListener('click', () => {
+      previousTask();
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      const filename = 'annotation_results.json';
+      const jsonStr = JSON.stringify(results, null, 2);
+      const blob = new Blob([jsonStr], {type: 'application/json'});
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+
+  </script>
+</body>
+</html>
